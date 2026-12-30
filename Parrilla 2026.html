@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Parrilla 2026</title>
+<meta name="claude:search" content="Juego de carreras de Fórmula 1 en 3D con los 22 pilotos de 2026 y siete circuitos de esa temporada. Se elige piloto, pista, vueltas y opciones, y se corre con botones o teclado.">
+<style>
+:root{--bg:#e9ecef;--card:#fff;--tx:#14213d;--ac:#d7263d;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101a30;--card:#1b2945;--tx:#f1f4fa;color-scheme:dark}}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tx);font:16px "Barlow Condensed",system-ui,sans-serif;touch-action:manipulation}
+#menu{height:100%;overflow:auto;box-sizing:border-box;padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(24px + env(safe-area-inset-bottom,0px));max-width:520px;margin:auto}
+h1{font-size:3rem;font-style:italic;margin:0 0 8px;border-bottom:8px solid var(--ac)}
+label{display:block;margin-top:12px}
+select,input[type=range]{width:100%;box-sizing:border-box}
+select{font:inherit;padding:10px;background:var(--card);color:var(--tx);border:2px solid var(--tx);border-radius:4px}
+button{font:inherit;font-weight:700;border:0;border-radius:6px;background:var(--ac);color:#fff}
+#go{width:100%;padding:14px;margin-top:20px;font-size:1.5rem}
+#game{display:none;position:fixed;inset:0;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+#hud{position:absolute;left:8px;top:calc(8px + env(safe-area-inset-top,0px));background:var(--card);padding:6px 10px;border-radius:6px;white-space:pre;font-size:1.1rem}
+#map{position:absolute;right:8px;top:calc(8px + env(safe-area-inset-top,0px));background:var(--card);border-radius:6px}
+#msg{position:absolute;top:32%;width:100%;text-align:center;font-size:2.4rem;font-weight:800;color:#fff;text-shadow:0 2px 8px #000;white-space:pre-line;pointer-events:none}
+.pad{position:absolute;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:68px;height:68px;font-size:1.6rem;opacity:.85;touch-action:none}
+#exit{position:absolute;left:8px;top:calc(120px + env(safe-area-inset-top,0px));padding:8px 12px}
+</style></head><body>
+<div id="menu"><h1>Parrilla 2026</h1>
+<label>Piloto<select id="drv"></select></label>
+<label>Circuito<select id="trk"></select></label>
+<label>Vueltas<select id="laps"><option>1</option><option selected>3</option><option>5</option></select></label>
+<label>Velocidad del coche<input id="spd" type="range" min="0.7" max="1.4" step="0.1" value="1"></label>
+<label>Gráficos<select id="gfx"><option value="1">Altos</option><option value="0">Bajos</option></select></label>
+<label><input id="snd" type="checkbox" checked> Sonido</label>
+<button id="go">Correr</button>
+<p>Teclado: flechas o WASD. En el móvil, usa los botones. Los trazados son versiones simplificadas.</p></div>
+<div id="game"><div id="hud"></div><canvas id="map" width="100" height="100"></canvas><div id="msg"></div>
+<button id="exit">Menú</button>
+<button class="pad" data-k="l" style="left:10px">◀</button><button class="pad" data-k="r" style="left:88px">▶</button>
+<button class="pad" data-k="b" style="right:88px">▼</button><button class="pad" data-k="u" style="right:10px">▲</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+const TEAMS=[["McLaren",0xff8000,"Lando Norris","Oscar Piastri"],["Mercedes",0x27d3be,"George Russell","Kimi Antonelli"],["Red Bull",0x1e3a8a,"Max Verstappen","Isack Hadjar"],["Ferrari",0xdc0000,"Charles Leclerc","Lewis Hamilton"],["Williams",0x1d6fff,"Alex Albon","Carlos Sainz"],["Racing Bulls",0xdfe6ff,"Liam Lawson","Arvid Lindblad"],["Aston Martin",0x00665e,"Fernando Alonso","Lance Stroll"],["Haas",0x9a9da0,"Esteban Ocon","Oliver Bearman"],["Audi",0x6b1f24,"Nico Hülkenberg","Gabriel Bortoleto"],["Alpine",0xff66b3,"Pierre Gasly","Franco Colapinto"],["Cadillac",0x222222,"Sergio Pérez","Valtteri Bottas"]];
+const DRV=TEAMS.flatMap((t,i)=>[2,3].map(n=>({n:t[n],team:t[0],c:t[1],p:1-i*.012})));
+const TR={"Australia (Melbourne)":"0,0 40,0 55,15 45,30 60,50 50,70 20,65 0,75 -25,60 -15,40 -35,20 -25,0",
+"Japón (Suzuka)":"0,0 40,0 55,12 40,25 50,40 30,50 5,30 -20,15 -45,25 -60,50 -80,35 -65,5 -35,-5",
+"Mónaco":"0,0 30,-5 40,10 65,15 70,30 55,35 60,45 45,50 30,35 5,35 -10,45 -25,35 -20,15",
+"Gran Bretaña (Silverstone)":"0,0 30,10 55,0 70,20 50,35 65,60 40,70 25,45 0,55 -25,70 -40,50 -20,30 -35,10",
+"Italia (Monza)":"0,0 70,0 76,8 85,8 95,25 75,45 55,35 45,42 -10,45 -35,30 -30,8",
+"São Paulo (Interlagos)":"0,0 45,0 55,15 40,25 65,45 45,60 20,40 5,50 25,65 0,75 -30,55 -30,20",
+"Abu Dhabi (Yas Marina)":"0,0 50,0 60,15 45,22 100,30 100,50 55,55 45,40 25,50 30,65 0,65 -15,40 -15,10"};
+DRV.forEach((d,i)=>$("drv").add(new Option(d.n+" ("+d.team+")",i)));
+Object.keys(TR).forEach(k=>$("trk").add(new Option(k,k)));
+const K={},keys={ArrowUp:"u",KeyW:"u",ArrowDown:"b",KeyS:"b",ArrowLeft:"l",KeyA:"l",ArrowRight:"r",KeyD:"r"};
+for(const e of["keydown","keyup"])addEventListener(e,v=>{const k=keys[v.code];if(k&&$("game").style.display=="block"){K[k]=e=="keydown";v.preventDefault()}});
+document.querySelectorAll(".pad").forEach(b=>{b.onpointerdown=()=>K[b.dataset.k]=true;b.onpointerup=b.onpointercancel=b.onpointerleave=()=>K[b.dataset.k]=false;b.oncontextmenu=e=>e.preventDefault()});
+
+const N=600,W=14;let ren,scene,cam,P,cars,S,T,me,raf,last,clock,lapsN,top,ac,osc,gain,done;
+function box(g,w,h,d,c,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:c}));m.position.set(x,y,z);g.add(m)}
+function car(c){const g=new THREE.Group();box(g,1.6,.7,4,c,0,.8,0);box(g,.8,.5,2,c,0,.7,2.6);box(g,3.2,.15,.8,c,0,.45,3.7);box(g,2.8,.2,.8,c,0,1.8,-2.2);box(g,.2,1,.6,0x111111,0,1.3,-2.2);box(g,.7,.5,.7,0xffdd00,0,1.35,0);
+for(const x of[-1.6,1.6])for(const z of[-1.5,2.3])box(g,.7,1.2,1.2,0x111111,x,.6,z);scene.add(g);return g}
+function ribbon(a,b,y,col){const v=[],c=[],ix=[];for(let i=0;i<=N;i++){const s=S[i%N],k=new THREE.Color(col(i));for(const o of[a,b]){v.push(s.x+s.nx*o,y,s.z+s.nz*o);c.push(k.r,k.g,k.b)}if(i<N){const j=i*2;ix.push(j,j+1,j+2,j+1,j+3,j+2)}}
+const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));g.setAttribute("color",new THREE.Float32BufferAttribute(c,3));g.setIndex(ix);scene.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide})))}
+function start(){
+me=+$("drv").value;lapsN=+$("laps").value;top=85*$("spd").value;const hi=$("gfx").value=="1",name=$("trk").value;
+$("menu").style.display="none";$("game").style.display="block";
+if(!ren){ren=new THREE.WebGLRenderer({antialias:true});$("game").prepend(ren.domElement)}
+ren.setPixelRatio(hi?Math.min(devicePixelRatio,2):.75);
+scene=new THREE.Scene();scene.background=new THREE.Color(name.startsWith("Abu")?0x243060:0x8ec5ee);scene.fog=new THREE.Fog(scene.background,150,hi?600:300);
+cam=new THREE.PerspectiveCamera(70,1,.5,900);scene.add(new THREE.HemisphereLight(0xffffff,0x445533,1.1));
+const curve=new THREE.CatmullRomCurve3(TR[name].split(" ").map(p=>{const[x,z]=p.split(",");return new THREE.Vector3(x*9,0,z*9)}),true,"centripetal");
+const pts=curve.getSpacedPoints(N).slice(0,N);
+S=pts.map((p,i)=>{const q=pts[(i+1)%N],dx=q.x-p.x,dz=q.z-p.z,l=Math.hypot(dx,dz);return{x:p.x,z:p.z,a:Math.atan2(dx,dz),nx:-dz/l,nz:dx/l,l}});
+S.forEach((s,i)=>{let d=S[(i+8)%N].a-s.a;d=Math.atan2(Math.sin(d),Math.cos(d));s.v=Math.max(.45,1-Math.abs(d)*.5)});
+const gr=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.MeshBasicMaterial({color:name=="Mónaco"?0x8d8a82:0x3f8f46}));gr.rotation.x=-Math.PI/2;gr.position.y=-.1;scene.add(gr);
+ribbon(-W,W,0,()=>0x3a3d42);for(const o of[-W,W])ribbon(o-1,o+1,.05,i=>(i>>2)%2?0xffffff:0xd7263d);
+ribbon(-W,W,.03,i=>i<2?0xffffff:0x3a3d42);
+if(hi)for(let i=0;i<N;i+=6)for(const o of[-28,28]){const s=S[i],x=s.x+s.nx*o,z=s.z+s.nz*o;if(S.every(q=>(q.x-x)**2+(q.z-z)**2>500)){if(name=="Mónaco")box(scene,8,8+i%20,8,0xd9c3a5,x,4,z);else box(scene,4,6,4,0x1f5c2c,x,3,z)}}
+const order=DRV.map((d,i)=>i).filter(i=>i!=me).sort((a,b)=>DRV[b].p+Math.random()*.05-DRV[a].p-Math.random()*.05);order.push(me);
+cars=order.map((d,g)=>{const idx=N-4-g*3,lat=g%2?5:-5,s=S[idx],c={d,m:car(DRV[d].c),t:idx-N,lat,v:0,i:idx,x:s.x+s.nx*lat,z:s.z+s.nz*lat,a:s.a,end:0,k:DRV[d].p*(.86+Math.random()*.08)};c.m.position.set(c.x,0,c.z);c.m.rotation.y=c.a;return c});
+P=cars[21];clock=-3.5;done=false;last=performance.now();
+if($("snd").checked){ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();osc=ac.createOscillator();gain=ac.createGain();osc.type="sawtooth";gain.gain.value=.03;osc.connect(gain).connect(ac.destination);osc.start()}
+size();raf=requestAnimationFrame(loop)}
+function size(){if(!cam)return;ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+addEventListener("resize",size);
+function loop(now){
+const dt=Math.min(.05,(now-last)/1000);last=now;clock+=dt;const go=clock>0;
+if(go){
+for(const c of cars){if(c==P)continue;const s=S[c.i];c.v+=Math.max(-90*dt,Math.min(28*dt,top*c.k*s.v-c.v));c.t+=c.v*dt/s.l;c.i=((Math.floor(c.t)%N)+N)%N;
+const f=c.t-Math.floor(c.t),q=S[c.i],r=S[(c.i+1)%N];c.x=q.x+(r.x-q.x)*f+q.nx*c.lat;c.z=q.z+(r.z-q.z)*f+q.nz*c.lat;c.a=q.a}
+if(K.u&&!done)P.v+=32*(1-P.v/top*.7)*dt;else P.v-=12*dt;if(K.b)P.v-=60*dt;
+P.v=Math.max(0,Math.min(top,P.v));
+P.a+=((K.l?1:0)-(K.r?1:0))*dt*2.1*Math.min(1,P.v/15)*(1-P.v/top*.35);
+P.x+=Math.sin(P.a)*P.v*dt;P.z+=Math.cos(P.a)*P.v*dt;
+let best=P.i,bd=1e9;for(let o=-12;o<=12;o++){const j=(P.i+o+N)%N,d=(S[j].x-P.x)**2+(S[j].z-P.z)**2;if(d<bd){bd=d;best=j}}
+let step=best-P.i;if(step>N/2)step-=N;if(step<-N/2)step+=N;P.t+=step;P.i=best;
+const s=S[best];let lat=(P.x-s.x)*s.nx+(P.z-s.z)*s.nz;
+if(Math.abs(lat)>W&&P.v>30)P.v-=55*dt;
+if(Math.abs(lat)>24){const e=Math.sign(lat)*24-lat;P.x+=s.nx*e;P.z+=s.nz*e;P.v*=.97}
+for(const c of cars)if(c!=P&&Math.hypot(c.x-P.x,c.z-P.z)<3.4){const dx=P.x-c.x,dz=P.z-c.z,l=Math.hypot(dx,dz)||1;P.x+=dx/l*.5;P.z+=dz/l*.5;P.v*=.98}
+for(const c of cars)if(!c.end&&c.t>=lapsN*N)c.end=clock}
+for(const c of cars){c.m.position.set(c.x,0,c.z);c.m.rotation.y=c.a}
+cam.position.set(P.x-Math.sin(P.a)*13,6,P.z-Math.cos(P.a)*13);cam.lookAt(P.x+Math.sin(P.a)*10,1,P.z+Math.cos(P.a)*10);
+const rank=[...cars].sort((a,b)=>a.end&&b.end?a.end-b.end:b.end?1:a.end?-1:b.t-a.t),pos=rank.indexOf(P)+1;
+$("hud").textContent=`P${pos}/22\nVuelta ${Math.max(1,Math.min(lapsN,Math.floor(P.t/N)+1))}/${lapsN}\n${Math.round(P.v/85*330)} km/h\n${Math.max(0,clock).toFixed(1)} s`;
+if(P.end&&!done){done=true;$("msg").style.fontSize="1.4rem"}
+$("msg").textContent=!go?Math.ceil(clock*-1):done?`Terminaste P${pos}\n`+rank.slice(0,5).map((c,i)=>i+1+". "+DRV[c.d].n).join("\n"):clock<1?"¡Ya!":"";
+const m=$("map").getContext("2d"),xs=S.map(s=>s.x),zs=S.map(s=>s.z),x0=Math.min(...xs),z0=Math.min(...zs),k=90/Math.max(Math.max(...xs)-x0,Math.max(...zs)-z0),X=x=>95-(x-x0)*k,Z=z=>95-(z-z0)*k;
+m.clearRect(0,0,100,100);m.strokeStyle="#888";m.lineWidth=3;m.beginPath();S.forEach(s=>m.lineTo(X(s.x),Z(s.z)));m.closePath();m.stroke();
+for(const c of cars){m.fillStyle=c==P?"#d7263d":"#999";m.beginPath();m.arc(X(c.x),Z(c.z),c==P?4:2,0,7);m.fill()}
+if(osc){osc.frequency.value=50+(P.v%22)*5+P.v*1.5}
+ren.render(scene,cam);raf=requestAnimationFrame(loop)}
+$("go").onclick=start;
+$("exit").onclick=()=>{cancelAnimationFrame(raf);if(osc){osc.stop();osc=null}for(const k in K)K[k]=false;$("msg").style.fontSize="";$("game").style.display="none";$("menu").style.display="block"};
+</script></body></html>
